@@ -1,13 +1,13 @@
 {
   "name": "@ahian-lee/dsh-attention-notifier",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ahian-lee/dsh-attention-notifier.git"
   },
-  "description": "Attention sounds, native toasts and (with the optional overlay patch) a Windows taskbar digit when a session finishes or awaits approval/questions.",
+  "description": "Attention sounds, zero-patch native Windows toasts (click focuses DSH via dsh://open), taskbar flash and digit badge when a session finishes or awaits approval/questions.",
   "license": "MIT",
   "exports": {
     ".": "./index.js",
@@ -20,6 +20,8 @@
     "index.js",
     "fold.js",
     "client.js",
+    "windows-native.js",
+    "windows-helper.ps1",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",

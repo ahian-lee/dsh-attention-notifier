@@ -29,9 +29,9 @@ A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) plugin for
 | 🔔 | **Two moments, two sounds** — a calm double chime when a task completes, an urgent triple tone when a session waits for your approval, or the agent asks you a question mid-task (`ask_user_question`, both timed and blocking forms) | **两种时刻，两种声音** — 完成两声舒缓，等人处理三声急促；agent 任务中途提问求助（批准、`ask_user_question` 提问）同样响 |
 | 🎛 | **Change sounds in Settings** — More → Settings → plugins → Attention Notifier: four synth styles per event, preview button, or pick any audio file of your own (≤5MB, survives restarts) | **设置里换提示音** — 每个时刻独立选择：4 种合成音色、试听、或直接选你自己的音乐文件 |
 | 🐱 | **Built-in cat hachimi sounds** — Blue Lotus / North South / Mambo on completion, Neige / Electric Neige when it waits for you. Just for fun | **内置猫咪 hachimi 音效**，just for fun |
-| 🔢 | **Windows taskbar digit** (optional patch) — a plain white-disc digit with the number of sessions waiting, plus taskbar flashing; the digit stays until you return to the window | **任务栏数字角标**（可选补丁）+ 闪烁；回到窗口自动清除 |
-| 🧾 | **Native toasts** — background notifications via the patched app's native channel (or standard notifications without the patch); clicking one focuses the window | **原生系统通知**，点击唤起窗口 |
-| 🧩 | **Official settings slot** — the settings card lives on DSH's real plugins page; no floating widgets anywhere | **官方设置页槽位**，界面无任何悬浮元素 |
+| 🔢 | **Zero-patch Windows taskbar digit & flash** — out of the box on install (no `.cmd` patch, no `app.asar` changes): native `ITaskbarList3::SetOverlayIcon` badge (red = approval, amber = question, blue = completed) + `FlashWindowEx`; clears automatically when you return to DSH | **免补丁任务栏数字角标与闪烁** — 安装即用，无需再运行任何 `.cmd` 补丁，也不改 `app.asar`：红=批准、橙=提问、蓝=完成，回到窗口自动清除 |
+| 🧾 | **Zero-patch native Windows toasts** — WinRT toast notifications under `electron.app.DeepSeek Harness`; clicking opens/focuses DSH via `dsh://open` | **免补丁 Windows 原生通知** — 点击通过 `dsh://open` 协议直接唤起 DSH 窗口 |
+| 🧩 | **Official Plugins config slot** — lives on the bundle's own page in Plugins (`plugins.bundle.config`, DSH 0.3+); no floating widgets anywhere | **官方插件配置槽位** — 位于插件页该插件自身的配置入口（DSH 0.3+），界面无任何悬浮元素 |
 
 ### 📦 Install
 
@@ -52,9 +52,9 @@ Open **More → Settings → plugins → Attention Notifier**:
 - Or press **Choose music…** and select any audio file on your computer (≤5MB). It is stored in the browser database and kept across restarts.
 - The card summary shows what each moment currently plays.
 
-### 🔢 Windows overlay patch (optional)
+### 🔢 Windows native notifications (zero-patch since v0.5.0)
 
-Sound and notifications work without it. The optional patch adds the taskbar digit, flashing and native toasts by extending the local desktop app (white-disc, black-digit, one simple style for every state). It is a local shadow-app patch, fully revertible, and documented in [overlay/README.md](overlay/README.md). **Revert it before updating DSH**, re-apply afterwards.
+No manual `.cmd` script or `app.asar` modification is needed anymore. On Windows, the host half automatically starts a tiny hidden PowerShell worker (`windows-native.js` + `windows-helper.ps1`) that delivers WinRT toasts (click launches `dsh://open`), `FlashWindowEx` taskbar flashing, and `ITaskbarList3::SetOverlayIcon` digit badges. The old `overlay/` folder is kept only for users reverting legacy patches.
 
 ### 🔍 How it works (for reviewers)
 
@@ -77,9 +77,9 @@ Remove the plugin from the Plugin Manager; if you installed the patch, run `over
 | 🔔 | **两种时刻，两种声音** | 任务完成两声舒缓提示音；等待批准、或 agent 中途向你提问求助（`ask_user_question`，定时/阻塞两种形态都算）三声较急促，绝不会听混 |
 | 🎛 | **设置里自由换提示音** | 更多 → 设置 → 插件 → Attention Notifier：每个时刻独立选择，4 种合成音色 + 试听，或直接选你自己电脑上的任何音频（≤5MB，重启不丢） |
 | 🐱 | **内置猫咪 hachimi 音效** | 完成 = Blue Lotus / North South / Mambo；等你处理 = Neige / Electric Neige。just for fun |
-| 🔢 | **任务栏数字角标**（可选补丁） | 白底黑字，数字=有几个会话在等你；任务栏闪烁；回到窗口自动清除 |
-| 🧾 | **原生系统通知** | 装补丁后走系统原生通知，点击唤起 DSH 窗口；不装补丁用标准通知 |
-| 🧩 | **官方设置页槽位** | 设置界面长在 DSH 真正的设置页里，界面上没有任何悬浮元素 |
+| 🔢 | **免补丁任务栏数字角标与闪烁** | v0.5.0 起安装即用，无需再运行 `.cmd` 补丁脚本，也不修改 `app.asar`；红=等待批准、橙=等待回答、蓝=任务完成，回到窗口自动清除 |
+| 🧾 | **免补丁 Windows 原生通知** | 走系统 WinRT Toast（`electron.app.DeepSeek Harness`），点击通过 `dsh://open` 唤起 DSH 窗口 |
+| 🧩 | **官方插件配置槽位** | 设置界面位于插件页该插件自身的配置入口（DSH 0.3+ `plugins.bundle.config`），无悬浮元素 |
 
 ### 📦 安装
 
@@ -95,9 +95,9 @@ dsh plugin --profile desktop add github:ahian-lee/dsh-attention-notifier
 
 **更多 → 设置 → 插件 → Attention Notifier**：等待处理和任务完成各自独立选音色；"选择音乐…"可以直接用自己电脑上的音频文件当提示音。
 
-### 🔢 Windows 补丁（可选）
+### 🔢 Windows 原生提醒（v0.5.0 起免补丁）
 
-不装补丁也有声音和通知。补丁为本地桌面版增加任务栏数字角标、闪烁和原生通知（统一白底黑字，简单一种样式），完全可还原，详见 [overlay/README.md](overlay/README.md)。**更新 DSH 前先还原补丁**，更新后再装回。
+不再需要手动运行 `overlay/apply-attention-overlay.cmd`，也不再解包修改 `app.asar`。Windows 下宿主端会自动拉起轻量隐藏的 PowerShell 工作进程（`windows-native.js` + `windows-helper.ps1`），直接提供 WinRT 原生 Toast 通知（点击通过 `dsh://open` 聚焦窗口）、`FlashWindowEx` 闪烁与 `ITaskbarList3::SetOverlayIcon` 数字角标。旧版 `overlay/` 目录仅保留给曾经打过补丁的用户执行还原脚本。
 
 ### 🔍 实现方式（供评审参考）
 

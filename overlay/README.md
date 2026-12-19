@@ -1,4 +1,9 @@
-# Windows 任务栏提醒（可选补丁）
+# Windows 任务栏提醒（已废弃：v0.5.0 起免补丁原生支持）
+
+> **从 v0.5.0 开始不再需要运行任何 `.cmd` 补丁脚本，也不要再解包 `app.asar`。**
+> 插件 Host 端已内置 `windows-native.js` + `windows-helper.ps1`，安装启用后开箱即用 Windows 原生 Toast 通知（点击通过 `dsh://open` 唤起 DSH）、任务栏闪烁（`FlashWindowEx`）与任务栏数字角标（`ITaskbarList3::SetOverlayIcon`）。
+>
+> 本目录仅保留给曾经打过旧版补丁的用户执行 `restore-attention-overlay.cmd` 还原。
 
 搭配 DSH Attention Notifier，为 Windows 桌面版增加：
 

@@ -312,15 +312,27 @@ window.__ModuleLoader__.load({
       try { return typeof window !== 'undefined' ? window.dshAttentionLocal : null } catch { return null }
     }
 
+    function isWin32Host() {
+      try {
+        if (document.documentElement?.dataset?.platform === 'win32') return true
+        return /Windows/i.test(navigator.userAgent || '')
+      } catch {
+        return false
+      }
+    }
+
     // ── Toast ──────────────────────────────────────────────────────────────
     function toast(title, body, tag, sticky) {
-      // Prefer the patched desktop bridge: the main-process Electron Notification
-      // is far more reliable on Windows than the renderer's HTML5 Notification,
-      // which silently no-ops unless permission + AUMID all line up.
+      // Legacy patched desktop bridge (optional older app.asar overlay).
       const b = overlayBridge()
       if (b && typeof b.notify === 'function') {
         try { b.notify(title, body, tag); return } catch {}
       }
+      // On Windows, the Host half (windows-native.js) delivers native WinRT
+      // toasts (dsh://open click-to-focus), FlashWindowEx, and taskbar overlay
+      // digits with zero app.asar patches. Skip renderer HTML5 Notification to
+      // avoid silent no-ops or duplicate popups.
+      if (isWin32Host()) return
       try {
         if (typeof Notification === 'undefined') return
         if (Notification.permission === 'default') Notification.requestPermission().catch(() => {})
@@ -521,19 +533,19 @@ window.__ModuleLoader__.load({
     return {
       inject: ['sessions', 'slots'],
       apply(ctx) {
-        if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+        if (!isWin32Host() && typeof Notification !== 'undefined' && Notification.permission === 'default') {
           Notification.requestPermission().catch(() => {})
         }
-        // Sound settings live on the OFFICIAL plugins page (More → Settings →
-        // plugins → Attention Notifier), registered through the documented
-        // plugins.item slot — never as floating in-app UI (user preference).
+        // Sound settings live on the OFFICIAL plugins page under this bundle's
+        // own configuration page (DSH 0.3+: `plugins.bundle.config` keyed by
+        // package name), never as floating in-app UI (user preference).
         if (React && ctx.slots && typeof ctx.slots.inject === 'function') {
           try {
-            ctx.slots.inject('plugins.item', () => ctx.slots.register(
-              { name: 'plugins.item', id: 'attention', order: 42, label: 'Attention Notifier' },
+            ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register(
+              { name: 'plugins.bundle.config', key: '@ahian-lee/dsh-attention-notifier' },
               AttentionCard
             ))
-          } catch (error) { console.warn('[attention-notifier] settings slot unavailable', error) }
+          } catch (error) { console.warn('[attention-notifier] plugins.bundle.config slot unavailable', error) }
         }
         const watcher = createWatcher(ctx)
         ctx.effect(() => () => watcher.dispose())

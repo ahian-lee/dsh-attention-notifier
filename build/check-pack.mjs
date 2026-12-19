@@ -50,7 +50,7 @@ const exportTargets = Object.values(pkg.exports ?? {}).flatMap((value) =>
   typeof value === 'string' ? [value] : Object.values(value ?? {}),
 )
 
-const referenced = [...new Set([...declaredPatches, pkg.icon, ...exportTargets, 'index.js', 'fold.js', 'client.js']
+const referenced = [...new Set([...declaredPatches, pkg.icon, ...exportTargets, 'index.js', 'fold.js', 'client.js', 'windows-native.js', 'windows-helper.ps1']
   .filter((value) => typeof value === 'string'))]
 
 const missing = []

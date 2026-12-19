@@ -45,7 +45,7 @@ window.__ModuleLoader__.load({
       selfTest: false,
       /** Chimes suppressed this long after load: the session store hydrates
        * asynchronously, so "first snapshot" alone cannot cover startup replay. */
-      bootGraceMs: 2500,
+      bootGraceMs: 15000,
     }
     // ────────────────────────────────────────────────────────────────────────
 
@@ -135,7 +135,16 @@ window.__ModuleLoader__.load({
       tx.oncomplete = resolve; tx.onerror = resolve
     }))
     const customUrls = new Map() // id -> cached object URL
+    // One chime at a time. playTone() is called per session, so a tick that
+    // finds several sessions waiting used to start several Audio objects at
+    // once — a wall of overlapping sound. Anything inside the window is
+    // dropped (not queued): a burst is one event to the ear, not N.
+    let lastToneAt = 0
+    const TONE_MIN_GAP_MS = 1200
     async function playTone(kind) {
+      const nowMs = Date.now()
+      if (nowMs - lastToneAt < TONE_MIN_GAP_MS) return
+      lastToneAt = nowMs
       try {
         const override = TUNABLES.soundUrls[kind]
         if (override) { new Audio(override).play().catch(() => {}); return }
@@ -303,15 +312,27 @@ window.__ModuleLoader__.load({
       try { return typeof window !== 'undefined' ? window.dshAttentionLocal : null } catch { return null }
     }
 
+    function isWin32Host() {
+      try {
+        if (document.documentElement?.dataset?.platform === 'win32') return true
+        return /Windows/i.test(navigator.userAgent || '')
+      } catch {
+        return false
+      }
+    }
+
     // ── Toast ──────────────────────────────────────────────────────────────
     function toast(title, body, tag, sticky) {
-      // Prefer the patched desktop bridge: the main-process Electron Notification
-      // is far more reliable on Windows than the renderer's HTML5 Notification,
-      // which silently no-ops unless permission + AUMID all line up.
+      // Legacy patched desktop bridge (optional older app.asar overlay).
       const b = overlayBridge()
       if (b && typeof b.notify === 'function') {
         try { b.notify(title, body, tag); return } catch {}
       }
+      // On Windows, the Host half (windows-native.js) delivers native WinRT
+      // toasts (dsh://open click-to-focus), FlashWindowEx, and taskbar overlay
+      // digits with zero app.asar patches. Skip renderer HTML5 Notification to
+      // avoid silent no-ops or duplicate popups.
+      if (isWin32Host()) return
       try {
         if (typeof Notification === 'undefined') return
         if (Notification.permission === 'default') Notification.requestPermission().catch(() => {})
@@ -360,6 +381,12 @@ window.__ModuleLoader__.load({
       const listeners = new Set()
       let waitingTotal = 0
       const bootAt = Date.now()   // startup replay suppressed for bootGraceMs
+      // Sessions observed for the first time since boot. A restore storm can
+      // take longer than bootGraceMs, and the snapshot subscription fires one
+      // tick per restored session, so a pure time window let every already-
+      // waiting session chime at once (a wall of overlapping alerts). The
+      // first sighting of a session is therefore always a state seed.
+      const bootSeeded = new Set()
       let pulseActive = false     // unread completions exist (persists until read)
       let pulseCount = 0          // count of unread completions
       let lastPushed = 0          // last badge value we pushed to the taskbar
@@ -391,11 +418,14 @@ window.__ModuleLoader__.load({
           last.set(id, cur)
           if (attention.phase === 'waiting-approval') { waiting += 1; waitingApproval += 1 }
           else if (attention.phase === 'waiting-answer') { waiting += 1; waitingAnswer += 1 }
-          // Startup grace: seed prev-state only, do not replay chimes for
-          // situations already pending before the restart. Time-based (not
-          // first-snapshot-based): an empty pre-hydration snapshot must not
-          // consume the suppression budget.
+          // Startup grace. Two independent guards, because either one alone
+          // leaks a chime storm:
+          //   1) the first tick() of this boot only seeds state;
+          //   2) a session seen for the first time since boot only seeds —
+          //      restore is incremental, so later arrivals are still "startup".
+          // The time window is kept as a third, weak guard for the same reason.
           if (Date.now() - bootAt < TUNABLES.bootGraceMs) continue
+          if (!bootSeeded.has(id)) { bootSeeded.add(id); continue }
           if (TUNABLES.notifyMode === 'never') continue
           if (attention.phase === 'waiting-approval') {
             if (!prev || prev.phase !== 'waiting-approval') {
@@ -503,19 +533,19 @@ window.__ModuleLoader__.load({
     return {
       inject: ['sessions', 'slots'],
       apply(ctx) {
-        if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+        if (!isWin32Host() && typeof Notification !== 'undefined' && Notification.permission === 'default') {
           Notification.requestPermission().catch(() => {})
         }
-        // Sound settings live on the OFFICIAL plugins page (More → Settings →
-        // plugins → Attention Notifier), registered through the documented
-        // plugins.item slot — never as floating in-app UI (user preference).
+        // Sound settings live on the OFFICIAL plugins page under this bundle's
+        // own configuration page (DSH 0.3+: `plugins.bundle.config` keyed by
+        // package name), never as floating in-app UI (user preference).
         if (React && ctx.slots && typeof ctx.slots.inject === 'function') {
           try {
-            ctx.slots.inject('plugins.item', () => ctx.slots.register(
-              { name: 'plugins.item', id: 'attention', order: 42, label: 'Attention Notifier' },
+            ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register(
+              { name: 'plugins.bundle.config', key: '@ahian-lee/dsh-attention-notifier' },
               AttentionCard
             ))
-          } catch (error) { console.warn('[attention-notifier] settings slot unavailable', error) }
+          } catch (error) { console.warn('[attention-notifier] plugins.bundle.config slot unavailable', error) }
         }
         const watcher = createWatcher(ctx)
         ctx.effect(() => () => watcher.dispose())
