@@ -21,7 +21,13 @@
 
 ## English
 
-![dsh-attention-notifier release download history](assets/downloads-xkcd.svg)
+<a href="https://www.star-history.com/#ahian-lee/dsh-attention-notifier&Date">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=ahian-lee/dsh-attention-notifier&type=Date&theme=dark" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=ahian-lee/dsh-attention-notifier&type=Date" />
+   <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=ahian-lee/dsh-attention-notifier&type=Date" />
+ </picture>
+</a>
 
 A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) plugin for the way you actually work: send DSH a task, switch to another app, and let the plugin tell you the two moments that matter — **a task finished**, or **DSH needs you** (approval or an answer).
 
