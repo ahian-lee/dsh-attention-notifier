@@ -8,6 +8,7 @@
   </p>
   <p>
     <a href="https://github.com/ahian-lee/dsh-attention-notifier/releases/latest"><img src="https://img.shields.io/github/v/release/ahian-lee/dsh-attention-notifier?display_name=release&label=release" alt="release"/></a>
+    <a href="https://github.com/ahian-lee/dsh-attention-notifier/releases"><img src="https://img.shields.io/github/downloads/ahian-lee/dsh-attention-notifier/total?label=downloads&color=dc2626" alt="downloads"/></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license"/></a>
     <a href="https://github.com/dsh-market/dsh-market"><img src="https://img.shields.io/badge/dsh--market-Notify-1f8f8f" alt="dsh-market"/></a>
     <img src="https://img.shields.io/badge/platform-web%20%7C%20desktop-teal" alt="platform"/>
@@ -19,6 +20,8 @@
 ---
 
 ## English
+
+![dsh-attention-notifier release download history](assets/downloads-xkcd.svg)
 
 A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) plugin for the way you actually work: send DSH a task, switch to another app, and let the plugin tell you the two moments that matter — **a task finished**, or **DSH needs you** (approval or an answer).
 
