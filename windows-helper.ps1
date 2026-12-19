@@ -93,15 +93,22 @@ public static class DshWinAttn {
     }
 
     public static bool IsDshForeground(IntPtr hwnd) {
-        if (hwnd == IntPtr.Zero) return false;
-        if (IsIconic(hwnd)) return false;
         IntPtr fg = GetForegroundWindow();
         if (fg == IntPtr.Zero) return false;
-        if (fg == hwnd) return true;
-        uint fgPid, dshPid;
+        if (hwnd != IntPtr.Zero) {
+            if (IsIconic(hwnd)) return false;
+            if (fg == hwnd) return true;
+        }
+        uint fgPid;
         GetWindowThreadProcessId(fg, out fgPid);
-        GetWindowThreadProcessId(hwnd, out dshPid);
-        return fgPid != 0 && fgPid == dshPid;
+        if (fgPid == 0) return false;
+        try {
+            using (var p = Process.GetProcessById((int)fgPid)) {
+                return string.Equals(p.ProcessName, "DeepSeek Harness", StringComparison.OrdinalIgnoreCase);
+            }
+        } catch {
+            return false;
+        }
     }
 
     public static void Flash(IntPtr hwnd, bool on) {
@@ -115,11 +122,9 @@ public static class DshWinAttn {
         FlashWindowEx(ref fi);
     }
 
-    private static Color ColorForKind(string kind) {
-        if (kind == "alert") return Color.FromArgb(255, 220, 38, 38);
-        if (kind == "answer") return Color.FromArgb(255, 217, 119, 6);
-        return Color.FromArgb(255, 37, 99, 235);
-    }
+    // Match the DSH app icon dark charcoal-black palette (#2E323A) with a crisp
+    // white outer ring and white digit for every notification state.
+    private static readonly Color BADGE_BG = Color.FromArgb(255, 46, 50, 58);
 
     private static IntPtr GetOrCreateIcon(string kind, string label) {
         string key = kind + ":" + label;
@@ -130,13 +135,13 @@ public static class DshWinAttn {
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             g.Clear(Color.Transparent);
-            using (var brush = new SolidBrush(ColorForKind(kind))) {
+            using (var brush = new SolidBrush(BADGE_BG)) {
                 g.FillEllipse(brush, 1, 1, 30, 30);
             }
-            using (var pen = new Pen(Color.FromArgb(230, 255, 255, 255), 1.5f)) {
+            using (var pen = new Pen(Color.FromArgb(245, 255, 255, 255), 1.8f)) {
                 g.DrawEllipse(pen, 1.5f, 1.5f, 29, 29);
             }
-            float fontSize = label.Length > 1 ? 13.5f : 17.5f;
+            float fontSize = label.Length > 1 ? 13.5f : 18.0f;
             using (var font = new Font("Segoe UI", fontSize, FontStyle.Bold, GraphicsUnit.Pixel))
             using (var sf = new StringFormat()) {
                 sf.Alignment = StringAlignment.Center;
@@ -172,9 +177,9 @@ public static class DshWinAttn {
 $script:cachedHwnd = [IntPtr]::Zero
 $script:notifier = $null
 $script:activeAumid = $null
-$script:persistentDone = $false
-$script:badgeKind = 'done'
+$script:badgeActive = $false
 $script:badgeCount = 0
+$script:wasForeground = $false
 
 function Get-Notifier {
     if ($null -ne $script:notifier) { return $script:notifier }
@@ -225,21 +230,34 @@ function Show-Toast([string]$title, [string]$body, [string]$tag) {
     }
 }
 
+function Clear-AttentionUI {
+    $script:badgeActive = $false
+    $script:badgeCount = 0
+    if ($script:cachedHwnd -ne [IntPtr]::Zero) {
+        [void][DshWinAttn]::SetBadge($script:cachedHwnd, 'done', 0)
+        [DshWinAttn]::Flash($script:cachedHwnd, $false)
+    }
+}
+
 $reader = [Console]::In
 $pendingRead = $reader.ReadLineAsync()
 
 try {
     while ($true) {
-        if (-not $pendingRead.Wait(450)) {
-            if ($script:persistentDone -and $script:badgeCount -gt 0) {
-                $script:cachedHwnd = [DshWinAttn]::FindDshWindow($script:cachedHwnd)
-                if ([DshWinAttn]::IsDshForeground($script:cachedHwnd)) {
-                    $script:persistentDone = $false
-                    $script:badgeCount = 0
-                    [void][DshWinAttn]::SetBadge($script:cachedHwnd, 'done', 0)
-                    [DshWinAttn]::Flash($script:cachedHwnd, $false)
+        if (-not $pendingRead.Wait(250)) {
+            $script:cachedHwnd = [DshWinAttn]::FindDshWindow($script:cachedHwnd)
+            $isFgNow = [DshWinAttn]::IsDshForeground($script:cachedHwnd)
+            if ($isFgNow) {
+                # Clicking back into DSH always clears any active badge and stops flashing.
+                if ($script:badgeActive -or $script:badgeCount -gt 0) {
+                    Clear-AttentionUI
+                }
+                if (-not $script:wasForeground) {
+                    [Console]::Out.WriteLine('{"event":"foreground"}')
+                    [Console]::Out.Flush()
                 }
             }
+            $script:wasForeground = $isFgNow
             continue
         }
         $line = $pendingRead.Result
@@ -253,6 +271,7 @@ try {
         }
         $script:cachedHwnd = [DshWinAttn]::FindDshWindow($script:cachedHwnd)
         $isFg = [DshWinAttn]::IsDshForeground($script:cachedHwnd)
+        $script:wasForeground = $isFg
         switch ($cmd.op) {
             'toast' {
                 if (-not $cmd.onlyWhenBackground -or -not $isFg) {
@@ -271,27 +290,23 @@ try {
                 $kind = [string]$cmd.kind
                 if ($kind -ne 'alert' -and $kind -ne 'answer' -and $kind -ne 'done') { $kind = 'done' }
                 if ($count -le 0) {
-                    $script:persistentDone = $false
-                    $script:badgeCount = 0
-                    [void][DshWinAttn]::SetBadge($script:cachedHwnd, 'done', 0)
-                } elseif ($kind -eq 'done' -and $isFg) {
-                    # Do not raise a persistent completion badge while already looking at DSH.
+                    Clear-AttentionUI
+                } elseif ($isFg) {
+                    # User is already looking at DSH; keep the taskbar icon clean.
+                    Clear-AttentionUI
                 } else {
-                    $script:badgeKind = $kind
+                    $script:badgeActive = $true
                     $script:badgeCount = $count
-                    $script:persistentDone = ($kind -eq 'done')
                     [void][DshWinAttn]::SetBadge($script:cachedHwnd, $kind, $count)
                 }
             }
             'clearBadge' {
-                $script:persistentDone = $false
-                $script:badgeCount = 0
-                [void][DshWinAttn]::SetBadge($script:cachedHwnd, 'done', 0)
-                [DshWinAttn]::Flash($script:cachedHwnd, $false)
+                Clear-AttentionUI
             }
             'ping' {
                 $n = Get-Notifier
                 Write-Output ('{"ok":true,"hwnd":' + $script:cachedHwnd.ToInt64() + ',"fg":' + ($isFg.ToString().ToLower()) + ',"aumid":"' + ($script:activeAumid) + '","notifier":' + (($null -ne $n).ToString().ToLower()) + '}')
+                [Console]::Out.Flush()
             }
             'quit' {
                 break

@@ -27,14 +27,16 @@ function createNoopNotifier() {
   }
 }
 
-export function createWindowsNotifier() {
+export function createWindowsNotifier(options = {}) {
   if (process.platform !== 'win32' || !existsSync(HELPER_PATH)) {
     return createNoopNotifier()
   }
 
+  const onForeground = typeof options.onForeground === 'function' ? options.onForeground : null
   let child = null
   let disposed = false
   let restartAttempts = 0
+  let stdoutBuf = ''
   const MAX_RESTARTS = 3
 
   function ensureChild() {
@@ -47,10 +49,23 @@ export function createWindowsNotifier() {
         'powershell.exe',
         ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', HELPER_PATH],
         {
-          stdio: ['pipe', 'ignore', 'pipe'],
+          stdio: ['pipe', 'pipe', 'pipe'],
           windowsHide: true,
         },
       )
+      proc.stdout?.on('data', (chunk) => {
+        stdoutBuf += chunk.toString('utf8')
+        let nl
+        while ((nl = stdoutBuf.indexOf('\n')) !== -1) {
+          const line = stdoutBuf.slice(0, nl).trim()
+          stdoutBuf = stdoutBuf.slice(nl + 1)
+          if (!line) continue
+          try {
+            const evt = JSON.parse(line)
+            if (evt && evt.event === 'foreground' && onForeground) onForeground()
+          } catch {}
+        }
+      })
       proc.stderr?.on('data', (chunk) => {
         const msg = chunk.toString('utf8').trim()
         if (msg) console.warn('[attention-notifier:win]', msg)

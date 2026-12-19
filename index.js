@@ -102,7 +102,8 @@ function resolveSessionTitle(ctx, session, id, zh) {
 
 function attachWindowsHostNotifier(ctx, config) {
   if (process.platform !== 'win32' || config.windowsNative === false) return
-  const notifier = createWindowsNotifier()
+  let resetOnForeground = () => {}
+  const notifier = createWindowsNotifier({ onForeground: () => resetOnForeground() })
   if (!notifier.enabled) return
 
   const zh = isZhLocale()
@@ -126,7 +127,15 @@ function attachWindowsHostNotifier(ctx, config) {
   const bootAt = Date.now()
   let prevWaitingTotal = 0
   let pulseCount = 0
+  let ackedWaiting = false       // cleared on foreground focus until a new event arrives
   let lastBadge = { count: 0, kind: 'done' }
+
+  resetOnForeground = () => {
+    pulseCount = 0
+    ackedWaiting = true
+    prevWaitingTotal = 0
+    lastBadge = { count: 0, kind: 'done' }
+  }
 
   const oncePer = (key) => {
     const now = Date.now()
@@ -143,11 +152,12 @@ function attachWindowsHostNotifier(ctx, config) {
       else if (s.phase === 'waiting-answer') waitingAnswer += 1
     }
     const waiting = waitingApproval + waitingAnswer
-    if (waiting > 0 && prevWaitingTotal === 0) {
+    if (waiting === 0) ackedWaiting = false
+    if (!ackedWaiting && waiting > 0 && prevWaitingTotal === 0) {
       notifier.flash(true)
     }
     prevWaitingTotal = waiting
-    if (waiting > 0) {
+    if (!ackedWaiting && waiting > 0) {
       pulseCount = 0
       const kind = waitingApproval > 0 ? 'alert' : 'answer'
       if (lastBadge.count !== waiting || lastBadge.kind !== kind) {
@@ -191,12 +201,14 @@ function attachWindowsHostNotifier(ctx, config) {
 
     if (phase === 'waiting-approval') {
       if (!prev || prev.phase !== 'waiting-approval') {
+        ackedWaiting = false
         if (oncePer(`${id}:approval`)) {
           notifier.toast(TEXT.approval, title, `dsh-${id}-approval`, true)
         }
       }
     } else if (phase === 'waiting-answer') {
       if (!prev || prev.phase !== 'waiting-answer') {
+        ackedWaiting = false
         if (oncePer(`${id}:answer`)) {
           notifier.toast(TEXT.answer, title, `dsh-${id}-answer`, true)
         }
