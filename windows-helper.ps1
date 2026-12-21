@@ -4,10 +4,14 @@ $ErrorActionPreference = 'Stop'
 
 Add-Type -TypeDefinition @"
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
 
 [StructLayout(LayoutKind.Sequential)]
 public struct FLASHWINFO {
@@ -169,6 +173,50 @@ public static class DshWinAttn {
         _iconCache.Clear();
     }
 }
+
+public static class DshStdinQueue {
+    private static readonly ConcurrentQueue<string> _queue = new ConcurrentQueue<string>();
+    private static readonly AutoResetEvent _signal = new AutoResetEvent(false);
+    private static volatile bool _eof;
+    private static int _started;
+
+    public static void Start() {
+        if (Interlocked.Exchange(ref _started, 1) != 0) return;
+        var t = new Thread(() => {
+            try {
+                using (var raw = Console.OpenStandardInput())
+                using (var sr = new StreamReader(raw, new UTF8Encoding(false))) {
+                    string line;
+                    while ((line = sr.ReadLine()) != null) {
+                        _queue.Enqueue(line);
+                        _signal.Set();
+                    }
+                }
+            } catch {
+            } finally {
+                _eof = true;
+                _signal.Set();
+            }
+        });
+        t.IsBackground = true;
+        t.Name = "DshStdinReader";
+        t.Start();
+    }
+
+    public static bool TryDequeue(out string line) {
+        return _queue.TryDequeue(out line);
+    }
+
+    public static bool IsEof {
+        get { return _eof && _queue.IsEmpty; }
+    }
+
+    public static void Wait(int timeoutMs) {
+        if (_queue.IsEmpty && !_eof) {
+            _signal.WaitOne(timeoutMs);
+        }
+    }
+}
 "@ -ReferencedAssemblies System.Drawing
 
 [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
@@ -178,6 +226,7 @@ $script:cachedHwnd = [IntPtr]::Zero
 $script:notifier = $null
 $script:activeAumid = $null
 $script:badgeActive = $false
+$script:flashActive = $false
 $script:badgeCount = 0
 $script:wasForeground = $false
 
@@ -232,6 +281,7 @@ function Show-Toast([string]$title, [string]$body, [string]$tag) {
 
 function Clear-AttentionUI {
     $script:badgeActive = $false
+    $script:flashActive = $false
     $script:badgeCount = 0
     if ($script:cachedHwnd -ne [IntPtr]::Zero) {
         [void][DshWinAttn]::SetBadge($script:cachedHwnd, 'done', 0)
@@ -239,31 +289,36 @@ function Clear-AttentionUI {
     }
 }
 
-$reader = [Console]::In
-$pendingRead = $reader.ReadLineAsync()
+[DshStdinQueue]::Start()
 
 try {
-    while ($true) {
-        if (-not $pendingRead.Wait(250)) {
-            $script:cachedHwnd = [DshWinAttn]::FindDshWindow($script:cachedHwnd)
-            $isFgNow = [DshWinAttn]::IsDshForeground($script:cachedHwnd)
-            if ($isFgNow) {
-                # Clicking back into DSH always clears any active badge and stops flashing.
-                if ($script:badgeActive -or $script:badgeCount -gt 0) {
-                    Clear-AttentionUI
+    $done = $false
+    while (-not $done) {
+        $line = $null
+        $gotLine = [DshStdinQueue]::TryDequeue([ref]$line)
+        if (-not $gotLine) {
+            if ([DshStdinQueue]::IsEof) { break }
+            [DshStdinQueue]::Wait(250)
+            $gotLine = [DshStdinQueue]::TryDequeue([ref]$line)
+            if (-not $gotLine) {
+                if ([DshStdinQueue]::IsEof) { break }
+                $script:cachedHwnd = [DshWinAttn]::FindDshWindow($script:cachedHwnd)
+                $isFgNow = [DshWinAttn]::IsDshForeground($script:cachedHwnd)
+                if ($isFgNow) {
+                    # Clicking back into DSH always clears any active badge and stops flashing.
+                    if ($script:badgeActive -or $script:flashActive -or $script:badgeCount -gt 0) {
+                        Clear-AttentionUI
+                    }
+                    if (-not $script:wasForeground) {
+                        [Console]::Out.WriteLine('{"event":"foreground"}')
+                        [Console]::Out.Flush()
+                    }
                 }
-                if (-not $script:wasForeground) {
-                    [Console]::Out.WriteLine('{"event":"foreground"}')
-                    [Console]::Out.Flush()
-                }
+                $script:wasForeground = $isFgNow
+                continue
             }
-            $script:wasForeground = $isFgNow
-            continue
         }
-        $line = $pendingRead.Result
-        if ($null -eq $line) { break }
-        $pendingRead = $reader.ReadLineAsync()
-        if ($line.Trim().Length -eq 0) { continue }
+        if ($null -eq $line -or $line.Trim().Length -eq 0) { continue }
         try {
             $cmd = $line | ConvertFrom-Json
         } catch {
@@ -280,8 +335,12 @@ try {
             }
             'flash' {
                 if ($cmd.on) {
-                    if (-not $isFg) { [DshWinAttn]::Flash($script:cachedHwnd, $true) }
+                    if (-not $isFg) {
+                        $script:flashActive = $true
+                        [DshWinAttn]::Flash($script:cachedHwnd, $true)
+                    }
                 } else {
+                    $script:flashActive = $false
                     [DshWinAttn]::Flash($script:cachedHwnd, $false)
                 }
             }
@@ -297,7 +356,10 @@ try {
                 } else {
                     $script:badgeActive = $true
                     $script:badgeCount = $count
-                    [void][DshWinAttn]::SetBadge($script:cachedHwnd, $kind, $count)
+                    $hr = [DshWinAttn]::SetBadge($script:cachedHwnd, $kind, $count)
+                    if ($hr -ne 0) {
+                        [Console]::Error.WriteLine("SetBadge failed hr=0x$($hr.ToString('X8')) hwnd=$($script:cachedHwnd) kind=$kind count=$count")
+                    }
                 }
             }
             'clearBadge' {
@@ -309,7 +371,7 @@ try {
                 [Console]::Out.Flush()
             }
             'quit' {
-                break
+                $done = $true
             }
         }
     }
